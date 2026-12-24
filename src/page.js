@@ -153,11 +153,16 @@ export function compareOrder(ignore, labels, ...nodes) {
   const labelled = (a, b) =>
     chainOf(a.block).some((el) => el.localName === "label" && el.control && b.nodes.includes(el.control));
 
-  // Text flows around a floating picture: its block reaches under the picture, its lines do not.
-  const wrapsAround = (text, a) =>
-    text.rect.from < a.rect.right - 1 &&
-    text.rect.to > a.rect.left + 1 &&
-    chainOf(a.block).slice(0, chainOf(a.block).indexOf(common(a, text))).some((el) => css(el).float !== "none");
+  // Text flows around a floating picture: its block reaches under the picture, its lines do not. What
+  // comes later can also stand beside a tall picture that starts higher.
+  function wrapsAround(later, a) {
+    const chain = chainOf(a.block);
+    const float = chain.slice(0, chain.indexOf(common(a, later))).find((el) => css(el).float !== "none");
+    if (!float) return false;
+    if (later.rect.from < a.rect.right - 1 && later.rect.to > a.rect.left + 1) return true;
+    const box = float.getBoundingClientRect();
+    return box.top < later.rect.top - (later.rect.bottom - later.rect.top) / 2 && box.bottom > later.rect.top;
+  }
 
   function contradicts(a, b) {
     const rects = rectsOf(a, b);

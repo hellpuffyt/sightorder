@@ -75,6 +75,7 @@ const inOrder = {
   "text on top of a picture": `<div style="position:relative"><img alt="Sea" width="400" height="200"><h2 style="position:absolute;top:20px;left:20px">Summer</h2></div>`,
   "a floating picture with text around it": `<img alt="Sea" width="100" height="80" style="float:right"><p>Text beside it</p><p>More text</p>`,
   "the caption of a floating picture": `<figure style="float:right;margin:0"><img alt="Sea" width="100" height="80"><figcaption>A caption</figcaption></figure><p>Text beside it</p><p>More text</p>`,
+  "a heading beside a tall floating picture": `<img alt="Sea" width="100" height="300" style="float:right"><p>Text</p><h2 style="overflow:hidden">Next part</h2><p>More text</p>`,
   "a chart with its scale read last": `<svg width="300" height="200"><text x="10" y="190">January</text><text x="0" y="20">100</text></svg><p>Text</p>`,
   "a table": `<table><tr><th>A</th><th>B</th></tr><tr><td rowspan="2">1</td><td>2</td></tr><tr><td>3</td></tr></table>`,
 };
@@ -107,9 +108,9 @@ test("says at which widths the order differs, and which rule does it", async () 
 });
 
 test("names the rule that wins, not the last one", async () => {
-  const { findings } = await run(`<style>#a { order: 2 !important } .x { order: 1 } p { order: 0 }</style>
+  const { findings } = await run(`<style>.x { order: 2 !important } #a { order: 1 } p { order: 0 }</style>
     <div ${row}><p id="a" class="x">One</p><p>Two</p></div>`);
-  assert.deepEqual(findings[0].causes.map((c) => [c.value, c.rule.selector]), [["2", "#a"]]);
+  assert.deepEqual(findings[0].causes.map((c) => [c.value, c.rule.selector]), [["2", ".x"]]);
 });
 
 test("every order of four items, in a row, a column and a right-to-left row", async () => {

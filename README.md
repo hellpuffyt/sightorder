@@ -125,7 +125,7 @@ npm test
 ```
 
 The tests let the browser lay out small pages: 18 where the order differs, which must be found with the
-right cause, and 24 that must not be reported, such as columns, card grids, floating pictures and
+right cause, and 25 that must not be reported, such as columns, card grids, floating pictures and
 right-to-left pages. The author of the tool wrote these pages, so they do not show how often it is wrong on
 real sites. CI runs the tests on Linux and macOS.
 
