@@ -10,9 +10,11 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), "sightorder-"));
+const env = { ...process.env, NO_COLOR: "1" };
+delete env.FORCE_COLOR; // the test runner sets it in a terminal
 const run = (...args) =>
   new Promise((resolve) => {
-    execFile("node", ["src/cli.js", ...args], { cwd: root }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
+    execFile("node", ["src/cli.js", ...args], { cwd: root, env }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
   });
 function pageFile(name, html) {
   const file = join(folder, name);
@@ -24,7 +26,8 @@ test("the README example has two findings", async () => {
   const { code, stdout } = await run("examples/shop.html", "--shot", join(folder, "shots"));
   assert.equal(code, 1);
   assert.match(stdout, /1\. section\.offer {2}at 360 px, not at 768, 1280 px/);
-  assert.match(stdout, /order: 1 on p\.price {2}examples\/shop\.css:21 {2}@media \(max-width: 600px\) \.price/);
+  assert.match(stdout, /on screen {2}Print the label → Pack the boots → Stick on the label → Hand it over/);
+  assert.match(stdout, /order: 1 on p\.price {2}examples\/shop\.css:22 {2}@media \(max-width: 600px\) \.price/);
   assert.match(stdout, /2 places to review/);
   assert.ok(existsSync(join(folder, "shots", "order-360.png")));
 });
@@ -55,6 +58,12 @@ test("a page cannot send control characters to the terminal", async () => {
   const { stdout } = await run(pageFile("evil.html", `<meta charset="utf-8"><title>${text}</title><div style="display:flex;flex-direction:row-reverse"><p>${text}</p><p>b</p></div>`));
   assert.match(stdout, /1 place to review/);
   assert.doesNotMatch(stdout, /[\u001b\u202e]/);
+});
+
+test("a style sheet with a name that is not an address", async () => {
+  const { code, stdout } = await run(pageFile("named.html", `<style>.x { order: 1 }\n/*# sourceURL=a.css */</style><div style="display:flex"><p class="x">a</p><p>b</p></div>`));
+  assert.equal(code, 1);
+  assert.match(stdout, /order: 1 on p\.x {2}.*a\.css:1 {2}\.x/);
 });
 
 test("scripts of the page cannot change the answer", async () => {

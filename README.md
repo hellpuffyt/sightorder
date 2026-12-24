@@ -5,7 +5,7 @@ can get the same page in two different orders.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/result-dark.png">
-  <img src="docs/images/result-light.png" width="765" alt="sightorder examples/shop.html finds two places. In section.offer, at 360 px only, the screen shows Winter boots, Price for members, Now 89 euros, but it is read as Now 89 euros, Winter boots, Price for members. The cause is order: 1 on p.price, in shop.css line 21, inside a max-width: 600px media query. In div.steps, at all widths, three steps are read in reverse. Exit code 1.">
+  <img src="docs/images/result-light.png" width="732" alt="sightorder examples/shop.html finds two places. In section.offer, at 360 px only, the screen shows Winter boots, Price for members, Now 89 euros, but it is read as Now 89 euros, Winter boots, Price for members. The cause is order: 1 on p.price, in shop.css line 22, inside a max-width: 600px media query. In div.steps, a grid of two rows, at all widths, four steps are read in reverse because of grid-area. Exit code 1.">
 </picture>
 
 sightorder opens a page at several window widths, compares the two orders, and lists the places where
@@ -28,6 +28,7 @@ npx playwright-core install chromium-headless-shell
 
 The last command downloads a browser for automated tests. To use an installed Chrome or Edge instead,
 skip it and add `--channel chrome` or `--channel msedge`. sightorder starts it with a new, empty profile.
+This option has not been tested yet.
 
 ## 60-second example
 
@@ -40,7 +41,7 @@ show the order in which the parts are read:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/page-dark.png">
-  <img src="docs/images/page-light.png" width="360" alt="The example page at 360 px. From top to bottom the offer is numbered 2, 3, 1 and the three steps are numbered 3, 2, 1.">
+  <img src="docs/images/page-light.png" width="360" alt="The example page at 360 px. From top to bottom the offer is numbered 2, 3, 1 and the four steps, row by row, are numbered 4, 3, 2, 1.">
 </picture>
 
 Then try it on your own page, by address or by file:
@@ -67,10 +68,11 @@ If a part cannot be judged, sightorder says so:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/not-judged-dark.png">
-  <img src="docs/images/not-judged-light.png" width="883" alt="sightorder examples/map.html prints: Compared 2 pieces of content. Not judged: 1 embedded frame, the content inside was not read. No difference found in the rest, but the page could not be judged as a whole. Exit code 2.">
+  <img src="docs/images/not-judged-light.png" width="690" alt="sightorder examples/map.html prints: Compared 2 pieces of content. Not judged: 1 embedded frame, the content inside was not read. No difference found in the rest, but the page could not be judged as a whole. Exit code 2.">
 </picture>
 
-For a page behind a login, or a dialog that has to be open, call it from a Playwright script. Chromium only:
+For a page behind a login, or a dialog that has to be open, call it from a Playwright script. Chromium only.
+Install it in your project from the folder you cloned, with `npm install ../sightorder`:
 
 ```js
 import { check } from "sightorder";
@@ -103,6 +105,8 @@ const { status, findings } = await check(page, { widths: [360, 1280] });
   judged. An SVG drawing counts as one piece: the order inside it is not checked.
 - **It stays silent about parts that overlap,** about text that flows around a floating picture, and about
   content that sticks to the window compared with the rest of the page.
+- **It names one rule for each property.** If the row and the column of a grid item come from two rules, you
+  see the later one.
 - **It does not check the Tab order.** Positive `tabindex` values are not its subject.
 
 ## Comparison with neighbours
@@ -111,7 +115,7 @@ Checked on 24 December 2026, from their documentation and source code. They were
 
 | Tool | What it does | Difference |
 |---|---|---|
-| [mcp-accessibility-scanner](https://github.com/JustasMonkev/mcp-accessibility-scanner) (MIT) | An accessibility server for coding agents. Its `audit_screen_reader` also compares the accessibility tree with the place on the screen. **The closest tool.** | It compares siblings that form one row or one column, and skips grids and wrapped rows. It judges the current window size and does not name the CSS. It checks much more than order: choose it if you want one tool for an agent. |
+| [mcp-accessibility-scanner](https://github.com/JustasMonkev/mcp-accessibility-scanner) (MIT) | An accessibility server for coding agents. Its `audit_screen_reader` also compares the accessibility tree with the place on the screen. **The closest tool.** | It compares siblings that lie in one row or in one column. Groups with several rows and columns are skipped. It judges the current window size and does not name the CSS. It checks much more than order: choose it if you want one tool for an agent. |
 | [Accessibility-Scan](https://github.com/vasspolina/Accessibility-Scan) (EUPL-1.2) | A scanner with a report. One rule finds reordered rows and names the CSS feature. | The rule covers links, buttons and fields in the same row, at desktop width. |
 | [wcag-accessibility-auditor](https://github.com/robertohbr1/wcag-accessibility-auditor) | A bookmarklet that reports `order` and `*-reverse` | It reads the CSS values, not the resulting places. No grid placement or absolute position in this rule. |
 | [SortSite](https://www.powermapper.com/products/sortsite/rules/acccssmeaninglesssequence/) (commercial) | Checks whole sites | Its rule is about absolutely positioned items. |

@@ -49,7 +49,7 @@ for (const theme of ["light", "dark"]) {
   await shop.close();
   // The window is 900 px high and the example is shorter: cut off the empty part.
   const picture = `data:image/png;base64,${readFileSync(file).toString("base64")}`;
-  await page.setContent(`<pre style="margin:0;width:360px;height:550px;overflow:hidden"><img width="360" src="${picture}"></pre>`);
+  await page.setContent(`<pre style="margin:0;width:360px;height:500px;overflow:hidden"><img width="360" src="${picture}"></pre>`);
   await page.locator("pre").screenshot({ path: file });
 }
 

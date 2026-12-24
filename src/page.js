@@ -291,9 +291,12 @@ export function compareOrder(ignore, labels, ...nodes) {
     const left = new Set(read);
     const before = new Map(read.map((part) => [part, new Set()]));
     for (const [a, b] of pairs) before.get(partOf(a)).add(partOf(b));
+    const topOf = (part) => Math.min(...parts.get(part).map((unit) => unit.rect.top));
     const seen = [];
     while (left.size) {
-      const next = [...left].find((part) => ![...before.get(part)].some((p) => left.has(p))) ?? [...left][0];
+      const free = [...left].filter((part) => ![...before.get(part)].some((p) => left.has(p)));
+      // Two parts that lie diagonally may come in either order: name the higher one first.
+      const next = free.sort((p, q) => topOf(p) - topOf(q))[0] ?? [...left][0];
       left.delete(next);
       seen.push(next);
     }

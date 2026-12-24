@@ -65,6 +65,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function placeOf(rule) {
   if (!rule) return "";
   if (!rule.source) return `  ${rule.selector}`;
+  if (!URL.canParse(rule.source)) return `  ${rule.source}:${rule.line}  ${rule.selector}`; // a name from a build tool
   const { protocol, pathname } = new URL(rule.source);
   const file = protocol === "file:" ? relative(process.cwd(), fileURLToPath(rule.source)) : basename(pathname) || pathname;
   // Minified CSS is one long line, so the column matters there.

@@ -9,15 +9,15 @@ h3 { font-size: 1rem; }
 .price { font-size: 1.5rem; }
 .terms { opacity: 0.8; }
 
-/* Looks like print, pack, send. The document says send, pack, print. */
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
-.print { order: 1; }
-.pack { order: 2; }
-.send { order: 3; }
+/* Two rows on the screen: print, pack, label, send. The document has them in reverse. */
+.steps { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.print { grid-area: 1 / 1; }
+.pack { grid-area: 1 / 2; }
+.label { grid-area: 2 / 1; }
+.send { grid-area: 2 / 2; }
 
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 
 @media (max-width: 600px) {
   .price { order: 1; }
-  .steps { grid-template-columns: 1fr; }
 }

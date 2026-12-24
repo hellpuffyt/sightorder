@@ -25,8 +25,8 @@ accessibility tools. The search found tools that were close, and one that was ve
 - mcp-accessibility-scanner, at commit
   [0715787](https://github.com/JustasMonkev/mcp-accessibility-scanner/blob/07157872d9f19f5652908b04e9f1a9f58341986c/src/tools/audits/auditScreenReader.ts),
   compares siblings in the accessibility tree with their places. Its code leaves a group out unless it forms
-  exactly one row or one column, and its README says that grids and wrapped rows are skipped and that the page
-  is judged as currently rendered.
+  exactly one row or one column, and its README says that two-dimensional layouts are skipped and that the
+  page is judged as currently rendered. A grid with a single row is compared.
 - Accessibility-Scan has a rule for reordered rows that names the CSS feature. The code looks at elements that
   take the focus, in one row, before it switches to phone width.
 - wcag-accessibility-auditor reads the values of `flex-direction` and `order`.
@@ -71,8 +71,8 @@ So the tree already knows what a script over the HTML would get wrong, and the t
 `npm test` on macOS with Node.js 24.19 and Chromium 159:
 
 ```text
-ℹ tests 63
-ℹ pass 63
+ℹ tests 66
+ℹ pass 66
 ℹ fail 0
 ```
 
@@ -107,8 +107,8 @@ Mistakes they showed, now fixed and covered by tests:
 
 - A page with a removed link stopped the program with an error.
 - `position: relative` was named as a cause because an element inside it was positioned.
-- Every floating picture in a Wikipedia article was a finding: 13 places in the English article. After the
-  change it has 3: two "show" buttons that are read before the title on their left, and one column.
+- Floating pictures in a Wikipedia article were findings. A first correction was not enough: 13 places were
+  left in the English article. After the second and third it has 3: two "show" buttons that are read before the title on their left, and one column.
 - The same card, repeated, filled the screen. It is now one finding with a count.
 
 What remains on real pages:
@@ -126,3 +126,20 @@ The last change, about text beside a tall floating picture, was checked again on
 
 A generated page with 8,000 pieces of content took 7 and 16 seconds in two runs, for three widths, on an
 Apple M5 that was busy with other work.
+
+## 6. Licences
+
+| What | Licence |
+|---|---|
+| playwright-core 1.65.1, the only dependency | Apache-2.0 |
+| Chromium, downloaded by the person who installs it | BSD-3-Clause and others |
+| Fonts in the pictures: Menlo and the system font of macOS | drawn into the pictures, not included as files |
+
+The example pages and all test pages were written for this project.
+
+## 7. Not proven
+
+- Linux and Node.js 22 were not tried before the first CI run.
+- `--channel` was not tried.
+- The rivals were read and not run.
+- How often a finding on a real page is worth a change is not known. No rate was measured.

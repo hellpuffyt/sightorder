@@ -131,6 +131,19 @@ test("every order of four items, in a row, a column and a right-to-left row", as
   }
 });
 
+test("the order on the screen of a grid with two rows is row by row", async () => {
+  const at = ["2/2", "2/1", "1/2", "1/1"];
+  const { findings } = await run(`<div style="display:grid;grid-template-columns:1fr 1fr">${at.map((a, i) => `<p style="grid-area:${a}">${4 - i}</p>`).join("")}</div>`);
+  assert.deepEqual(findings[0].screenOrder, ["1", "2", "3", "4"]);
+  assert.deepEqual(findings[0].readOrder, ["4", "3", "2", "1"]);
+});
+
+test("grid row and column from different rules: names a rule for the placement", async () => {
+  const { findings } = await run(`<style>.r { grid-row: 1 } .c { grid-column: 1 } .d { grid-column: 2 }</style>
+    <div style="display:grid;grid-template-columns:1fr 1fr"><p class="r d">One</p><p class="r c">Two</p></div>`);
+  assert.deepEqual(findings[0].causes.map((c) => [c.value, c.rule.selector]), [["1 / 2", ".d"], ["1 / 1", ".c"]]);
+});
+
 test("counts a pattern that repeats as one finding", async () => {
   const card = `<div class="card"><h2>Title</h2><b>New</b></div>`;
   const { findings } = await run(`<style>.card { display: flex; flex-direction: column-reverse }</style>${card.repeat(3)}`);
