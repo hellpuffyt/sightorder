@@ -116,11 +116,13 @@ What remains on real pages:
 - On the page that the NSW issue points to, the reported `order` was still there on 24 December 2026.
   sightorder found it, at 1280 px only, and named `.nsw-order-lg-first` and `.nsw-order-lg-last`. The logo
   that is read before the menu button on its left was found as well.
-- 5 pages had no finding at any width, among them GOV.UK and NHS.
+- 6 pages had no finding at any width, among them GOV.UK and NHS. One of the 6 was still "not judged",
+  because of a frame.
 - A common finding is a picture that is shown above its heading but read after it. Many people do that on
   purpose. `--ignore img` leaves it out.
 - Class names from a build tool and minified CSS make the cause harder to read. The column number helps.
 
 The last change, about text beside a tall floating picture, was checked again on 3 of the 14 pages.
 
-A page with 8,000 pieces of content took 7 seconds for three widths on an Apple M-series laptop.
+A generated page with 8,000 pieces of content took 7 and 16 seconds in two runs, for three widths, on an
+Apple M5 that was busy with other work.
