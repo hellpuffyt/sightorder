@@ -1,8 +1,32 @@
-// Runs inside the page, in its own JavaScript world. It must stay one self-contained function:
-// Playwright sends its source text to the browser.
-//
+// The functions here run inside the page, in their own JavaScript world. Each must stay self-contained:
+// their source text is sent to the browser.
+
+/** Wait until nothing has moved for half a second, at most three seconds. */
+export async function settle() {
+  const layout = () => {
+    // A transition ends where the page wants its content, so go there at once.
+    for (const animation of document.getAnimations()) {
+      if (animation.playState !== "running" || animation.timeline !== document.timeline) continue;
+      try {
+        animation.finish();
+      } catch {} // an endless one
+    }
+    return [...document.querySelectorAll("*")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height].join();
+    }).join(";");
+  };
+  let before = layout();
+  for (let i = 0, still = 0; i < 30 && still < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const now = layout();
+    still = now === before ? still + 1 : 0;
+    before = now;
+  }
+}
+
 // `nodes` are the pieces of content in the order of the browser's accessibility tree.
-export function compareOrder(ignore, labels, ...nodes) {
+export async function compareOrder(ignore, labels, ...nodes) {
   const root = document.documentElement;
   const css = (el) => getComputedStyle(el);
   const pageDirection = css(document.body ?? root).direction;
@@ -47,6 +71,12 @@ export function compareOrder(ignore, labels, ...nodes) {
     return rects.length ? join(rects) : null;
   }
 
+  // A sticky part is at its own place only if nothing is scrolled.
+  function isStuck(el, style) {
+    const box = chainOf(el).slice(1).find((x) => /auto|scroll|hidden/.test(css(x).overflow)) ?? root;
+    return style.bottom !== "auto" || box.scrollTop !== 0 || box.scrollLeft !== 0;
+  }
+
   // Returns null when nobody can see the content. `rect` is where it is laid out, `shown` the part
   // that its scrolling box shows, and `scroller` and `fixed` say what it can be compared with.
   // `from` and `to` are the sides of its block: a short line of text still owns the whole line.
@@ -63,7 +93,7 @@ export function compareOrder(ignore, labels, ...nodes) {
       const style = css(el);
       const holdsPositioned = style.position !== "static" || style.transform !== "none";
       const clips = position === "static" || (position === "absolute" && holdsPositioned);
-      if (style.opacity === "0" || /^inset\((50|100)%/.test(style.clipPath)) return null;
+      if (style.opacity < 0.02 || /^(inset\((50|100)%|circle\(0)/.test(style.clipPath)) return null;
       if (style.position === "absolute" && /^rect\(([01]px,? ?|0,? ?){4}\)$/.test(style.clip)) return null;
       if (clips && el !== root && el !== document.body && el !== node && style.overflow !== "visible") {
         const box = el.getBoundingClientRect();
@@ -77,7 +107,7 @@ export function compareOrder(ignore, labels, ...nodes) {
         }
       }
       if (clips) position = "static";
-      if (style.position === "fixed" || (style.position === "sticky" && style.bottom !== "auto")) {
+      if (style.position === "fixed" || (style.position === "sticky" && isStuck(el, style))) {
         fixed = el;
         break;
       }
@@ -92,13 +122,24 @@ export function compareOrder(ignore, labels, ...nodes) {
     return { rect, shown, scroller, fixed };
   }
 
+  // Content that is still moving has no place that could be compared.
+  const spot = (node) => {
+    const r = ownRect(node);
+    return r && [r.left, r.right, r.top, r.bottom].join();
+  };
+  const isNode = (node) => node instanceof Node; // text made by CSS is not, and has no place to measure
+  const earlier = nodes.map((node) => isNode(node) && spot(node));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
   // ---- Units: a run of inline content in one block, or one image or control ----
 
   const units = [];
   let vertical = 0;
   let changed = 0;
+  let moving = 0;
   let last = null;
   nodes.forEach((node, i) => {
+    if (!isNode(node)) return;
     if (!node.isConnected) return changed++; // the page removed it in the meantime
     let block = node.nodeType === Node.TEXT_NODE ? parentOf(node) : node;
     if (ignore && chainOf(block).some((el) => el.matches(ignore))) return;
@@ -106,6 +147,11 @@ export function compareOrder(ignore, labels, ...nodes) {
     while (isInline(block) && parentOf(block)) block = parentOf(block);
     const at = place(node, block);
     if (!at) return;
+    if (spot(node) !== earlier[i]) {
+      moving++;
+      last = null;
+      return;
+    }
     if (!css(block).writingMode.startsWith("horizontal")) {
       vertical++;
       last = null;
@@ -153,22 +199,18 @@ export function compareOrder(ignore, labels, ...nodes) {
   const labelled = (a, b) =>
     chainOf(a.block).some((el) => el.localName === "label" && el.control && b.nodes.includes(el.control));
 
-  // Text flows around a floating picture: its block reaches under the picture, its lines do not. What
-  // comes later can also stand beside a tall picture that starts higher.
-  function wrapsAround(later, a) {
-    const chain = chainOf(a.block);
-    const float = chain.slice(0, chain.indexOf(common(a, later))).find((el) => css(el).float !== "none");
-    if (!float) return false;
-    if (later.rect.from < a.rect.right - 1 && later.rect.to > a.rect.left + 1) return true;
-    const box = float.getBoundingClientRect();
-    return box.top < later.rect.top - (later.rect.bottom - later.rect.top) / 2 && box.bottom > later.rect.top;
+  // What comes after a floating box stands beside it or flows around it. That is what floats are for.
+  function besideFloat(later, a) {
+    const container = common(a, later);
+    const floats = (unit) => chainOf(unit.block).some((el, i, chain) => i < chain.indexOf(container) && css(el).float !== "none");
+    return floats(a) && !floats(later);
   }
 
   function contradicts(a, b) {
     const rects = rectsOf(a, b);
     if (!rects) return false;
     const [ra, rb] = rects;
-    const isFine = () => labelled(a, b) || labelled(b, a) || wrapsAround(b, a);
+    const isFine = () => labelled(a, b) || labelled(b, a) || besideFloat(b, a);
     if (rb.bottom <= ra.top + 1 && sharesColumn(ra, rb)) return !isFine();
     if (!sharesRow(ra, rb)) return false;
     const isLeft = rb.right <= ra.left + 1;
@@ -177,15 +219,26 @@ export function compareOrder(ignore, labels, ...nodes) {
     const rtl = readingDirection(a, b) === "rtl";
     if (rtl ? !isRight : !isLeft) return false;
     if (isFine()) return false;
-    // A tall A beside several rows may follow the first row: title, picture, text under the title.
+    // A may be the lower part of something tall that began beside an earlier row: title, picture, text under
+    // the title. Or a second group under a short first column.
+    const container = common(a, b);
+    const part = partOf(a, container);
+    const starts = units.filter((s) => s.index <= a.index && partOf(s, container) === part);
     return !units.some((t) => {
       if (t.index >= a.index) return false;
-      const ta = rectsOf(t, a);
       const tb = rectsOf(t, b);
-      if (!ta || !tb) return false;
-      const before = rtl ? ta[0].left >= ta[1].right - 1 : ta[0].right <= ta[1].left + 1;
-      return before && sharesRow(ta[0], ta[1]) && tb[0].bottom <= tb[1].top + 1 && sharesColumn(tb[0], tb[1]);
+      if (!tb || tb[0].bottom > tb[1].top + 1 || !sharesColumn(tb[0], tb[1])) return false;
+      return starts.some((s) => {
+        const ts = t.index < s.index && rectsOf(t, s);
+        return ts && sharesRow(ts[0], ts[1]) && (rtl ? ts[0].left >= ts[1].right - 1 : ts[0].right <= ts[1].left + 1);
+      });
     });
+  }
+  // The child of the container that holds the unit, or the unit itself.
+  function partOf(unit, container) {
+    const chain = chainOf(unit.block);
+    const at = chain.indexOf(container);
+    return at > 0 ? chain[at - 1] : unit;
   }
 
   // ---- Findings: one for each container whose children are out of order ----
@@ -217,22 +270,35 @@ export function compareOrder(ignore, labels, ...nodes) {
     return el.localName + (el.id ? `#${el.id}` : [...el.classList].slice(0, 2).map((c) => `.${c}`).join(""));
   }
 
-  // The properties that can move content, and the value that takes the movement away.
+  // The properties that can move content, the value that takes the movement away, and the longhands to
+  // look for in the style rules.
   const without = (word) => (value) => value.replace(word, "").trim();
   const isPlaced = (v) => v !== "auto" && !v.startsWith("span");
+  const placement = ["grid-row-start", "grid-column-start", "grid-row-end", "grid-column-end"];
+  const sides = ["top", "right", "bottom", "left"];
+  const margins = sides.map((side) => `margin-${side}`);
+  const placedBy = (s) => placement.filter((p) => isPlaced(s.getPropertyValue(p)));
+  const isMoved = (s) => /absolute|fixed|sticky/.test(s.position) || (s.position === "relative" && /[1-9]/.test(s.inset));
   const movers = [
     ["order", (s) => s.order !== "0", () => "0"],
     ["flex-direction", (s) => /flex/.test(s.display) && /reverse/.test(s.flexDirection), without("-reverse")],
     ["flex-wrap", (s) => /flex/.test(s.display) && /reverse/.test(s.flexWrap), without("-reverse")],
-    ["grid-area", (s) => isPlaced(s.gridRowStart) || isPlaced(s.gridColumnStart) || isPlaced(s.gridRowEnd) || isPlaced(s.gridColumnEnd), () => "auto"],
+    ["grid-area", (s) => placedBy(s).length > 0, () => "auto", placedBy],
     ["grid-auto-flow", (s) => /grid/.test(s.display) && /dense/.test(s.gridAutoFlow), (v) => without("dense")(v) || "row"],
-    ["position", (s) => /absolute|fixed|sticky/.test(s.position) || (s.position === "relative" && /[1-9]/.test(s.inset)), () => "static"],
+    ["position", isMoved, () => "static", () => sides],
     ["float", (s) => s.float !== "none", () => "none"],
     ["direction", (s) => s.direction !== pageDirection, () => pageDirection],
-    ["margin", (s) => /-/.test(s.margin), () => "0"],
+    ["margin", (s) => /-/.test(s.margin), () => "0", (s) => margins.filter((m) => s.getPropertyValue(m).startsWith("-"))],
     ["transform", (s) => s.transform !== "none", () => "none"],
     ["translate", (s) => s.translate !== "none", () => "none"],
   ];
+
+  // An item placed by name goes where `grid-template-areas` of its grid says.
+  function templateOf(el) {
+    if (!placement.some((p) => /^[^\d\s-]/.test(css(el).getPropertyValue(p)) && isPlaced(css(el).getPropertyValue(p)))) return null;
+    const grid = chainOf(el).slice(1).find((x) => css(x).display !== "contents");
+    return grid && css(grid).gridTemplateAreas !== "none" ? grid : null;
+  }
 
   // Take one property away, look again, and put it back. If the contradiction is gone, it is the cause.
   const suspects = [];
@@ -259,15 +325,30 @@ export function compareOrder(ignore, labels, ...nodes) {
       return solved;
     }
     const causes = [];
-    for (const [property, moves, neutral] of movers) {
+    for (const [property, moves, neutral, parts] of movers) {
       const moved = [...elements].filter((el) => el.style && moves(css(el)));
       const values = moved.map((el) => css(el).getPropertyValue(property));
       if (!moved.length || !solvedWithout(property, moved, values, neutral)) continue;
       // If one element is enough, name only that one.
       const enough = moved.map((el, i) => solvedWithout(property, [el], [values[i]], neutral));
-      moved.forEach((el, i) => {
-        if (enough.includes(true) && !enough[i]) return;
-        causes.push({ property, value: values[i], element: nameOf(el), suspect: suspects.push(el) - 1 });
+      const add = (el, longhands, extra) =>
+        causes.push({ element: nameOf(el), suspect: suspects.push(el) - 1, property, value: css(el).getPropertyValue(property), longhands, ...extra });
+      const templates = new Set();
+      const kept = moved.filter((el, i) => !enough.includes(true) || enough[i]);
+      // The same for the parts of the property: which side, which grid line?
+      const partIsEnough = (p) => solvedWithout(p, kept, kept, () => (property === "margin" ? "0" : "auto"));
+      const enoughParts = parts ? [...new Set(kept.flatMap((el) => parts(css(el))))].filter(partIsEnough) : [];
+      kept.forEach((el) => {
+        if (!parts) return add(el, [property]);
+        const all = parts(css(el));
+        const mattering = all.filter((p) => enoughParts.includes(p));
+        if (property === "position") return add(el, ["position", ...mattering]);
+        const template = templateOf(el);
+        if (template && !templates.has(template)) {
+          templates.add(template);
+          add(template, ["grid-template-areas"], { property: "grid-template-areas", value: css(template).gridTemplateAreas });
+        }
+        add(el, mattering.length ? mattering : all, { named: Boolean(template) });
       });
     }
     involved.forEach(measure);
@@ -276,21 +357,16 @@ export function compareOrder(ignore, labels, ...nodes) {
 
   const drawings = [];
   const findings = [...groups].map(([container, pairs]) => {
-    const partOf = (unit) => {
-      const chain = chainOf(unit.block);
-      const at = chain.indexOf(container);
-      return at > 0 ? chain[at - 1] : unit;
-    };
     const parts = new Map(); // child of the container -> the units in it that are out of order
     for (const unit of [...new Set(pairs.flat())].sort((a, b) => a.index - b.index)) {
-      const part = partOf(unit);
+      const part = partOf(unit, container);
       if (!parts.has(part)) parts.set(part, []);
       parts.get(part).push(unit);
     }
     const read = [...parts.keys()];
     const left = new Set(read);
     const before = new Map(read.map((part) => [part, new Set()]));
-    for (const [a, b] of pairs) before.get(partOf(a)).add(partOf(b));
+    for (const [a, b] of pairs) before.get(partOf(a, container)).add(partOf(b, container));
     const topOf = (part) => Math.min(...parts.get(part).map((unit) => unit.rect.top));
     const seen = [];
     while (left.size) {
@@ -348,7 +424,7 @@ export function compareOrder(ignore, labels, ...nodes) {
     result: {
       compared: units.length,
       findings,
-      notJudged: { frames: count(["iframe", "frame", "object", "embed"]), canvases: count(["canvas"]), verticalText: vertical, changed },
+      notJudged: { frames: count(["iframe", "frame", "object", "embed"]), canvases: count(["canvas"]), verticalText: vertical, changed, moving },
     },
   };
 }

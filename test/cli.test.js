@@ -66,6 +66,24 @@ test("a style sheet with a name that is not an address", async () => {
   assert.match(stdout, /order: 1 on p\.x {2}.*a\.css:1 {2}\.x/);
 });
 
+test("the name of a style sheet cannot control the terminal or stop the report", async () => {
+  for (const name of ["file:///tmp/%1b]0;PWNED%07%1b[31mx.css", "file://evil/x.css", "file:///a%2Fb.css", "http://[bad/x.css"]) {
+    const { code, stdout } = await run(pageFile("name.html", `<style>.w{display:flex}.b{order:-1}\n/*# sourceURL=${name} */</style><div class="w"><p>Alpha</p><p class="b">Beta</p></div>`));
+    assert.equal(code, 1, name);
+    assert.match(stdout, /1 place to review/);
+    assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+  }
+});
+
+test("a page that never answers ends with exit code 2", { timeout: 40_000 }, async () => {
+  const loops = ["addEventListener('load', () => setTimeout(() => { for (;;); }, 700))", "addEventListener('resize', () => { for (;;); })"];
+  for (const loop of loops) {
+    const { code, stderr } = await run(pageFile("loop.html", `<p>One</p><p>Two</p><script>${loop}</script>`), "--timeout", "4");
+    assert.equal(code, 2);
+    assert.match(stderr, /no answer within 4 seconds/);
+  }
+});
+
 test("scripts of the page cannot change the answer", async () => {
   const { code } = await run(pageFile("patched.html", `<div style="display:flex;flex-direction:row-reverse"><p>a</p><p>b</p></div>
     <script>window.getComputedStyle = () => ({}); Element.prototype.getBoundingClientRect = () => ({}); Range.prototype.getClientRects = () => []</script>`));
@@ -86,6 +104,8 @@ test("wrong use gives exit code 2 and one line that says why", async () => {
   for (const [args, message] of [
     [[], /give one URL or HTML file/],
     [["missing.html"], /no such file/],
+    [["examples"], /is a folder/],
+    [["package.json"], /not an HTML page/],
     [["examples/shop.html", "--width", "wide"], /--width takes whole numbers/],
     [["examples/shop.html", "--ignore", "p["], /--ignore|not a valid selector/],
     [["examples/shop.html", "--nope"], /Unknown option/],

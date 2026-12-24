@@ -27,7 +27,7 @@ const outOfOrder = [
   ["order on one item", `<div ${row}><p>One</p><p>Two</p><p style="order:-1">Three</p></div>`, ["Three", "One", "Two"], "order"],
   ["flex-wrap: wrap-reverse", `<div style="display:flex;flex-wrap:wrap-reverse"><p style="width:100%">One</p><p style="width:100%">Two</p></div>`, ["Two", "One"], "flex-wrap"],
   ["grid placement in a grid of two rows", `<div style="display:grid;grid-template-columns:1fr 1fr"><p style="grid-area:1/2">One</p><p style="grid-area:1/1">Two</p><p>Three</p><p>Four</p></div>`, ["Two", "One"], "grid-area"],
-  ["grid-template-areas", `<div style="display:grid;grid-template-areas:'side main'"><main style="grid-area:main"><p>Main text</p></main><aside style="grid-area:side"><p>Side text</p></aside></div>`, ["Side text", "Main text"], "grid-area"],
+  ["grid-template-areas", `<div style="display:grid;grid-template-areas:'side main'"><main style="grid-area:main"><p>Main text</p></main><aside style="grid-area:side"><p>Side text</p></aside></div>`, ["Side text", "Main text"], "grid-template-areas"],
   ["grid-auto-flow: dense", `<div style="display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:dense"><p>One</p><p style="grid-column:span 2">Two</p><p>Three</p></div>`, ["Three", "Two"], "grid-auto-flow"],
   ["absolute position", `<div style="position:relative;padding-top:60px"><p>Text</p><h2 style="position:absolute;top:0;margin:0">Title</h2></div>`, ["Title", "Text"], "position"],
   ["float: right", `<div><b style="float:right">First</b><b style="float:left">Second</b></div>`, ["Second", "First"], "float"],
@@ -76,6 +76,13 @@ const inOrder = {
   "a floating picture with text around it": `<img alt="Sea" width="100" height="80" style="float:right"><p>Text beside it</p><p>More text</p>`,
   "the caption of a floating picture": `<figure style="float:right;margin:0"><img alt="Sea" width="100" height="80"><figcaption>A caption</figcaption></figure><p>Text beside it</p><p>More text</p>`,
   "a heading beside a tall floating picture": `<img alt="Sea" width="100" height="300" style="float:right"><p>Text</p><h2 style="overflow:hidden">Next part</h2><p>More text</p>`,
+  "a floating picture beside a heading with its own box": `<figure style="float:right;margin:0"><img alt="Picture" width="200" height="150"></figure><h2 style="display:flow-root;margin:0">Heading</h2><p>Text</p>`,
+  "a box that floats beside other headings": `<div style="float:right;width:200px"><h3>Facts</h3><p>One</p><p>Two</p><button>Show</button></div><h2 style="overflow:hidden">Cause</h2><p>Text</p><h2 style="overflow:hidden">Cure</h2><p>Text</p>`,
+  "a second group under a short first column": `<div style="position:relative;height:200px">${[[0, 0, "About", 1], [0, 120, "Docs", 4], [80, 0, "Events", 2]].map(([top, left, name, n]) => `<div style="position:absolute;top:${top}px;left:${left}px"><b>${name}</b>${"<p style='margin:0'>Item</p>".repeat(n)}</div>`).join("")}</div>`,
+  "a floating picture pushed below another one": `<img alt="One" width="100" height="100" style="float:right"><img alt="Two" width="100" height="100" style="float:right;clear:right"><p style="margin:0">Text</p><p>${"Words that go on. ".repeat(60)}</p>`,
+  "text made by CSS": `<style>.c::after { content: "New" / "new" }</style><p>One</p><p class="c">Two</p>`,
+  "items that scrolled behind a sticky header": `<div id="s" style="height:120px;overflow:auto"><div style="position:sticky;top:0;background:#fff"><b>Header</b></div>${"<p>Item</p>".repeat(20)}</div><p>End</p><script>s.scrollTop = 200</script>`,
+  "text that nobody can see": `<div style="position:relative;padding-top:40px"><p>One</p><p>Two</p><b style="position:absolute;top:0;clip-path:circle(0)">A</b><b style="position:absolute;top:0;opacity:.001">B</b></div>`,
   "a chart with its scale read last": `<svg width="300" height="200"><text x="10" y="190">January</text><text x="0" y="20">100</text></svg><p>Text</p>`,
   "a table": `<table><tr><th>A</th><th>B</th></tr><tr><td rowspan="2">1</td><td>2</td></tr><tr><td>3</td></tr></table>`,
 };
@@ -138,10 +145,72 @@ test("the order on the screen of a grid with two rows is row by row", async () =
   assert.deepEqual(findings[0].readOrder, ["4", "3", "2", "1"]);
 });
 
-test("grid row and column from different rules: names a rule for the placement", async () => {
-  const { findings } = await run(`<style>.r { grid-row: 1 } .c { grid-column: 1 } .d { grid-column: 2 }</style>
-    <div style="display:grid;grid-template-columns:1fr 1fr"><p class="r d">One</p><p class="r c">Two</p></div>`);
-  assert.deepEqual(findings[0].causes.map((c) => [c.value, c.rule.selector]), [["1 / 2", ".d"], ["1 / 1", ".c"]]);
+// The rules named for each finding, as "declaration, selector, media query".
+async function rulesFor(html, width = 500) {
+  const { findings } = await run(html, { widths: [width] });
+  assert.equal(findings.length, 1);
+  return findings[0].causes.map((c) => [`${c.property}: ${c.value}`, c.rule.selector, c.rule.media].filter(Boolean).join(", "));
+}
+
+test("grid areas that change place: names the template, not the items", async () => {
+  const html = `<style>.w { display: grid; grid-template-areas: "a" "b" } .a { grid-area: a } .b { grid-area: b }
+    @media (max-width: 600px) { .w { grid-template-areas: "b" "a" } }</style><div class="w"><p class="a">One</p><p class="b">Two</p></div>`;
+  assert.deepEqual(await rulesFor(html), ['grid-template-areas: "b" "a", .w, (max-width: 600px)']);
+});
+
+test("grid areas: names an item too if a media query gives it another area", async () => {
+  const html = `<style>.w { display: grid; grid-template-areas: "a" "b" "c" } .a { grid-area: a } .b { grid-area: b }
+    @media (max-width: 600px) { .a { grid-area: c } }</style><div class="w"><p class="a">One</p><p class="b">Two</p></div>`;
+  assert.ok((await rulesFor(html)).includes("grid-area: c, .a, (max-width: 600px)"));
+});
+
+test("names the side of the margin that is negative", async () => {
+  const html = `<style>p { margin: 60px 0 0 } .b { margin-top: -90px } .b { margin-bottom: 9px }</style><p>One</p><p class="b">Two</p>`;
+  assert.deepEqual(await rulesFor(html), ["margin-top: -90px, .b"]);
+});
+
+test("does not take transform-origin for transform", async () => {
+  const html = `<style>body { padding-top: 90px } .b { transform: translateY(-120px) } .b { transform-origin: left top }</style><p>One</p><p class="b">Two</p>`;
+  assert.deepEqual(await rulesFor(html), ["transform: translateY(-120px), .b"]);
+});
+
+test("names the grid property that matters, not a later one that does not", async () => {
+  const html = `<style>.w { display: grid } .b { grid-column: 1 } @media (max-width: 600px) { .b { grid-row: 1 } .a { grid-row: 2 } }
+    p { grid-column-end: auto }</style><div class="w"><p class="a">One</p><p class="b">Two</p></div>`;
+  assert.ok((await rulesFor(html)).every((rule) => /^grid-row: \d, \.[ab], \(max-width: 600px\)$/.test(rule)));
+});
+
+test("names the offset if that is what moved a positioned part", async () => {
+  const html = `<style>body { padding-top: 90px } .b { position: relative } @media (max-width: 600px) { .b { top: -80px } }</style><p>One</p><p class="b">Two</p>`;
+  assert.deepEqual(await rulesFor(html), ["position: relative, .b", "top: -80px, .b, (max-width: 600px)"]);
+});
+
+test("a rule added by a script has no line number", async () => {
+  const { findings } = await run(`<style></style><div style="display:flex"><p class="a">One</p><p>Two</p></div>
+    <script>document.styleSheets[0].insertRule(".a { order: 1 }")</script>`);
+  assert.equal(findings[0].causes[0].rule.selector, ".a");
+  assert.equal(findings[0].causes[0].rule.line, null);
+});
+
+const slow = `<style>body { padding-top: 200px } .b { position: relative; transition: top 2s; top: 0 }
+  @media (max-width: 899px) { .b { top: -100px } }</style><p>One</p><p class="b">Two</p>`;
+test("waits for transitions that a new width starts", async () => {
+  const { findings, widths } = await run(slow, { widths: [1000, 800, 1000] });
+  assert.deepEqual(widths.map((w) => w.findings), [0, 1, 0]);
+  assert.deepEqual(findings[0].widths, [800]);
+});
+
+test("waits for a script that moves content after the new width", async () => {
+  const { findings } = await run(`<div style="display:flex"><p id="a">One</p><p>Two</p></div>
+    <script>onresize = () => { let n = 0; const t = setInterval(() => { a.style.marginLeft = n + "px"; if (++n > 8) { clearInterval(t); a.style.order = 1 } }, 90) }</script>`, { widths: [700] });
+  assert.equal(findings.length, 1);
+});
+
+test("content that never stops moving is not judged", async () => {
+  const result = await run(`<style>@keyframes m { to { transform: translateX(300px) } } .m { animation: m 3s linear infinite }</style>
+    <p>One</p><p>Two</p><p class="m">Three</p>`);
+  assert.equal(result.status, "not-judged");
+  assert.equal(result.widths[0].notJudged.moving, 1);
 });
 
 test("counts a pattern that repeats as one finding", async () => {

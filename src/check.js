@@ -1,4 +1,4 @@
-import { compareOrder } from "./page.js";
+import { compareOrder, settle } from "./page.js";
 
 export const DEFAULT_WIDTHS = [360, 768, 1280];
 const HEIGHT = 900;
@@ -38,31 +38,57 @@ const short = (text) => {
   return letters.length > 40 ? `${letters.slice(0, 39).join("").trim()}…` : letters.join("");
 };
 
-/** The style rule that gives `cause.property` its value. */
-async function ruleFor(session, sheets, objectId, property) {
+// The properties, shorthands included, that can set each longhand.
+const SETS = {
+  "flex-direction": /^flex-(direction|flow)$/,
+  "flex-wrap": /^flex-(wrap|flow)$/,
+  "grid-auto-flow": /^grid(-auto-flow)?$/,
+  "grid-template-areas": /^grid(-template(-areas)?)?$/,
+};
+for (const side of ["top", "right", "bottom", "left"]) {
+  const logical = /top|bottom/.test(side) ? "block" : "inline";
+  SETS[side] = new RegExp(`^(${side}|inset|inset-${logical}(-start|-end)?)$`);
+  SETS[`margin-${side}`] = new RegExp(`^margin(-${side}|-${logical}(-start|-end)?)?$`);
+}
+for (const line of ["row", "column"]) {
+  for (const end of ["start", "end"]) SETS[`grid-${line}-${end}`] = new RegExp(`^grid-(area|${line}(-${end})?)$`);
+}
+
+/** The declarations that give the longhands of a cause their value, each once. */
+async function declarationsFor(session, sheets, objectId, longhands) {
   const { nodeId } = await session.send("DOM.requestNode", { objectId });
   const styles = await session.send("CSS.getMatchedStylesForNode", { nodeId });
-  const names = property === "grid-area" ? /^grid-(area|row|column)/ : new RegExp(`^${property}$|^${property}-(?!direction|wrap)`);
-  const shorthand = /^flex-(direction|wrap)$/.test(property) ? /^flex-flow$/ : names;
-  const declares = (style) =>
-    style.cssProperties.filter((p) => !p.disabled && p.parsedOk !== false && (names.test(p.name) || shorthand.test(p.name)) && p.value);
-  const found = (styles.matchedCSSRules ?? [])
-    .filter(({ rule }) => rule.origin === "regular")
-    .flatMap(({ rule, matchingSelectors }) => declares(rule.style).map((declaration) => ({ rule, matchingSelectors, declaration })));
-  if (styles.inlineStyle) for (const declaration of declares(styles.inlineStyle)) found.push({ declaration });
-  const winner = found.findLast((f) => f.declaration.important) ?? found.at(-1);
-  if (!winner) return null;
-  if (!winner.rule) return { selector: "style attribute", source: null, line: null, column: null, media: null };
-  const { rule, matchingSelectors } = winner;
-  const sheet = sheets.get(rule.style.styleSheetId);
-  const range = winner.declaration.range ?? rule.style.range;
-  return {
-    selector: clean(matchingSelectors.map((i) => rule.selectorList.selectors[i].text).join(", ")),
-    source: sheet?.sourceURL ? clean(sheet.sourceURL) : null,
-    line: sheet && range ? sheet.startLine + range.startLine + 1 : null,
-    column: sheet && range ? (range.startLine ? 0 : sheet.startColumn) + range.startColumn + 1 : null,
-    media: rule.media?.map((m) => clean(m.text)).join(" and ") || null,
-  };
+  const sources = (styles.matchedCSSRules ?? []).filter(({ rule }) => rule.origin === "regular");
+  if (styles.inlineStyle) sources.push({ rule: { style: styles.inlineStyle } });
+  const declared = sources.flatMap(({ rule, matchingSelectors }) =>
+    rule.style.cssProperties
+      .filter((p) => p.range && !p.disabled && p.parsedOk !== false) // without a range: made from a shorthand
+      .map((declaration) => ({ rule, matchingSelectors, declaration })),
+  );
+  const winners = new Set();
+  for (const longhand of longhands) {
+    const setting = declared.filter(({ declaration }) => SETS[longhand]?.test(declaration.name) ?? declaration.name === longhand);
+    const winner = setting.findLast((d) => d.declaration.important) ?? setting.at(-1);
+    if (winner && ![...winners].some((w) => w.rule === winner.rule)) winners.add(winner);
+  }
+  return [...winners].map(({ rule, matchingSelectors, declaration }) => {
+    const { name: property, range } = declaration;
+    const value = clean(declaration.value.replace(/\s*!important\s*$/, ""));
+    if (!rule.selectorList) return { property, value, rule: { selector: "style attribute", source: null, line: null, column: null, media: null } };
+    const sheet = sheets.get(rule.style.styleSheetId);
+    const isInSource = sheet && !sheet.isMutable; // a script can add rules that no file has
+    return {
+      property,
+      value,
+      rule: {
+        selector: clean(matchingSelectors.map((i) => rule.selectorList.selectors[i].text).join(", ")),
+        source: sheet?.sourceURL ? clean(sheet.sourceURL) : null,
+        line: isInSource ? sheet.startLine + range.startLine + 1 : null,
+        column: isInSource ? (range.startLine ? 0 : sheet.startColumn) + range.startColumn + 1 : null,
+        media: rule.media?.map((m) => clean(m.text)).join(" and ") || null,
+      },
+    };
+  });
 }
 
 /** Compare the two orders at the width the page has now. */
@@ -75,6 +101,7 @@ async function checkNow(page, { ignore, shot }) {
     await session.send("DOM.getDocument", { depth: 0 });
     const { frameTree } = await session.send("Page.getFrameTree");
     const { executionContextId } = await session.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id });
+    await session.send("Runtime.callFunctionOn", { functionDeclaration: String(settle), executionContextId, awaitPromise: true });
     const { nodes } = await session.send("Accessibility.getFullAXTree");
     const pieces = piecesOf(nodes);
     const resolved = await Promise.all(
@@ -99,7 +126,7 @@ async function checkNow(page, { ignore, shot }) {
     const { objectId } = await call(
       compareOrder,
       [{ value: ignore ?? null }, { value: present.map((p) => p.label) }, ...present.map((p) => ({ objectId: p.objectId }))],
-      { executionContextId },
+      { executionContextId, awaitPromise: true },
     );
     const { value } = await call("function () { return this.result }", [], { objectId, returnByValue: true });
     value.notJudged.changed += resolved.length - present.length;
@@ -109,13 +136,17 @@ async function checkNow(page, { ignore, shot }) {
       finding.name = clean(finding.name);
       finding.readOrder = finding.readOrder.map(short);
       finding.screenOrder = finding.screenOrder.map(short);
-      for (const cause of finding.causes) {
-        const element = await call("function (i) { return this.suspects[i] }", [{ value: cause.suspect }], { objectId });
-        delete cause.suspect;
-        cause.element = clean(cause.element);
-        cause.value = clean(cause.value);
-        cause.rule = await ruleFor(session, sheets, element.objectId, cause.property);
+      const causes = [];
+      for (const { suspect, longhands, named, element, property, value } of finding.causes) {
+        const { objectId: id } = await call("function (i) { return this.suspects[i] }", [{ value: suspect }], { objectId });
+        const found = await declarationsFor(session, sheets, id, longhands);
+        if (!found.length) causes.push({ element: clean(element), property, value: clean(value), rule: null });
+        for (const declaration of found) {
+          // The template is the cause, unless a media query also gives the item another name.
+          if (!named || declaration.rule.media) causes.push({ element: clean(element), ...declaration });
+        }
       }
+      finding.causes = causes;
     }
     if (shot && value.findings.length) {
       await call("function () { this.undraw = this.draw() }", [], { objectId });
@@ -139,7 +170,6 @@ export async function check(page, { widths = DEFAULT_WIDTHS, ignore, shot } = {}
   const results = [];
   for (const width of widths) {
     await page.setViewportSize({ width, height: HEIGHT });
-    await page.waitForTimeout(300); // let resize handlers and transitions finish
     results.push({ width, ...(await checkNow(page, { ignore, shot: shot?.(width) })) });
   }
   if (original) await page.setViewportSize(original);

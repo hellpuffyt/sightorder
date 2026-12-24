@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, styleText } from "node:util";
@@ -14,6 +14,7 @@ Lists content that a screen reader reaches in a different order from the one on 
   --ignore SELECTOR      leave out what matches this CSS selector, for example "iframe, .chat"
   --shot FOLDER          save a picture of each width that has a finding
   --json                 print the result as JSON
+  --timeout SECONDS      give up after this time (default 120)
   --channel NAME         use an installed browser instead: chrome or msedge
   --version, --help
 
@@ -31,6 +32,7 @@ function readOptions() {
       shot: { type: "string" },
       json: { type: "boolean" },
       channel: { type: "string" },
+      timeout: { type: "string", default: "120" },
       version: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -40,12 +42,14 @@ function readOptions() {
   const [target] = positionals;
   let url;
   if (/^(https?|file):\/\//i.test(target)) url = target;
+  else if (existsSync(target) && statSync(target).isDirectory()) throw new UsageError(`${target} is a folder: give an HTML file`);
   else if (existsSync(target)) url = pathToFileURL(target).href;
   else throw new UsageError(`no such file: ${target} (a web address starts with http:// or https://)`);
   const widths = values.width ? values.width.split(",").map(Number) : DEFAULT_WIDTHS;
   if (!widths.every((w) => Number.isInteger(w) && w >= 200 && w <= 10000)) {
     throw new UsageError("--width takes whole numbers from 200 to 10000, separated by commas");
   }
+  if (!(Number(values.timeout) > 0 && Number(values.timeout) <= 86400)) throw new UsageError("--timeout takes a number of seconds");
   return { ...values, url, widths: [...new Set(widths)] };
 }
 
@@ -56,6 +60,8 @@ async function open(browser, url) {
   const response = await page.goto(url, { waitUntil: "load", timeout: 30_000 });
   if (response && response.status() >= 400) throw new Error(`the server answered ${response.status()} for ${url}`);
   await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {}); // some pages never go quiet
+  const type = await page.evaluate("document.contentType");
+  if (!/html/.test(type)) throw new Error(`${url} is not an HTML page (${type})`);
   return page;
 }
 
@@ -65,12 +71,14 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function placeOf(rule) {
   if (!rule) return "";
   if (!rule.source) return `  ${rule.selector}`;
-  if (!URL.canParse(rule.source)) return `  ${rule.source}:${rule.line}  ${rule.selector}`; // a name from a build tool
-  const { protocol, pathname } = new URL(rule.source);
-  const file = protocol === "file:" ? relative(process.cwd(), fileURLToPath(rule.source)) : basename(pathname) || pathname;
+  let file = rule.source;
+  try {
+    const { protocol, pathname } = new URL(file);
+    file = protocol === "file:" ? relative(process.cwd(), fileURLToPath(file)) : basename(pathname) || pathname;
+  } catch {} // the page can give a style sheet any name
   // Minified CSS is one long line, so the column matters there.
-  const line = rule.column > 200 ? `${rule.line}:${rule.column}` : rule.line;
-  return `  ${file}:${line}  ${rule.media ? `@media ${rule.media} ` : ""}${rule.selector}`;
+  const line = rule.line ? `:${rule.line}${rule.column > 200 ? `:${rule.column}` : ""}` : "";
+  return `  ${clean(file)}${line}  ${rule.media ? `@media ${rule.media} ` : ""}${rule.selector}`;
 }
 
 function print(report) {
@@ -99,6 +107,7 @@ function print(report) {
     canvases: (n) => `${plural(n, "canvas").replace("canvass", "canvases")}: what is drawn inside is not known`,
     verticalText: (n) => `${plural(n, "piece")} of vertical text`,
     changed: (n) => `${plural(n, "piece")} that changed during the check`,
+    moving: (n) => `${plural(n, "piece")} that did not stop moving`,
   };
   for (const [key, note] of Object.entries(notes)) {
     const most = Math.max(...report.widths.map((w) => w.notJudged[key]));
@@ -120,7 +129,13 @@ async function main() {
   if (options.version) return console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version);
   if (options.shot) mkdirSync(options.shot, { recursive: true });
   // Many Linux systems forbid the browser sandbox to normal users, and Chromium then does not start.
-  const browser = await chromium.launch({ channel: options.channel, chromiumSandbox: process.platform !== "linux" });
+  const browser = await chromium.launch({ channel: options.channel, chromiumSandbox: process.platform !== "linux", handleSIGINT: false });
+  // process.exit() also ends the browser, even if a script of the page runs forever.
+  process.once("SIGINT", () => process.exit(130));
+  const deadline = setTimeout(() => {
+    console.error(`sightorder: no answer within ${options.timeout} seconds, so the page was not judged (see --timeout)`);
+    process.exit(2);
+  }, Number(options.timeout) * 1000);
   try {
     const page = await open(browser, options.url);
     const shot = options.shot && ((width) => join(options.shot, `order-${width}.png`));
@@ -131,6 +146,7 @@ async function main() {
     process.exitCode = { review: 1, "nothing-found": 0, "not-judged": 2 }[report.status];
   } finally {
     await browser.close();
+    clearTimeout(deadline);
   }
 }
 
