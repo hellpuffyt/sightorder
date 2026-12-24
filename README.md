@@ -99,7 +99,8 @@ const { status, findings } = await check(page, { widths: [360, 1280] });
   Firefox and Safari can differ from Chromium.
 - **It sees the page as it is after loading.** Closed menus, later slides and content that loads on
   scroll are not checked. It can take a cookie banner for part of the page.
-- **It does not look inside frames or canvases, and does not judge vertical text.** It counts them as not judged.
+- **It does not look inside frames or canvases, and does not judge vertical text.** It counts them as not
+  judged. An SVG drawing counts as one piece: the order inside it is not checked.
 - **It stays silent about parts that overlap,** about text that flows around a floating picture, and about
   content that sticks to the window compared with the rest of the page.
 - **It does not check the Tab order.** Positive `tabindex` values are not its subject.
@@ -124,7 +125,7 @@ npm test
 ```
 
 The tests let the browser lay out small pages: 18 where the order differs, which must be found with the
-right cause, and 23 that must not be reported, such as columns, card grids, floating pictures and
+right cause, and 24 that must not be reported, such as columns, card grids, floating pictures and
 right-to-left pages. The author of the tool wrote these pages, so they do not show how often it is wrong on
 real sites. CI runs the tests on Linux and macOS.
 

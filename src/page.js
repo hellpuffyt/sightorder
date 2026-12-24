@@ -102,6 +102,7 @@ export function compareOrder(ignore, labels, ...nodes) {
     if (!node.isConnected) return changed++; // the page removed it in the meantime
     let block = node.nodeType === Node.TEXT_NODE ? parentOf(node) : node;
     if (ignore && chainOf(block).some((el) => el.matches(ignore))) return;
+    block = chainOf(block).findLast((el) => el.localName === "svg") ?? block; // a drawing is one piece
     while (isInline(block) && parentOf(block)) block = parentOf(block);
     const at = place(node, block);
     if (!at) return;
