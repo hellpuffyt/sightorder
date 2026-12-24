@@ -326,9 +326,13 @@ export async function compareOrder(ignore, labels, ...nodes) {
     }
     const causes = [];
     for (const [property, moves, neutral, parts] of movers) {
-      const moved = [...elements].filter((el) => el.style && moves(css(el)));
-      const values = moved.map((el) => css(el).getPropertyValue(property));
-      if (!moved.length || !solvedWithout(property, moved, values, neutral)) continue;
+      const valuesOf = (list) => list.map((el) => css(el).getPropertyValue(property));
+      let moved = [...elements].filter((el) => el.style && moves(css(el)));
+      if (!moved.length || !solvedWithout(property, moved, valuesOf(moved), neutral)) continue;
+      // If the container and its own children are enough, leave out what is deeper.
+      const near = moved.filter((el) => el === container || chainOf(el).slice(1).find((x) => css(x).display !== "contents") === container);
+      if (near.length && solvedWithout(property, near, valuesOf(near), neutral)) moved = near;
+      const values = valuesOf(moved);
       // If one element is enough, name only that one.
       const enough = moved.map((el, i) => solvedWithout(property, [el], [values[i]], neutral));
       const add = (el, longhands, extra) =>
@@ -343,7 +347,7 @@ export async function compareOrder(ignore, labels, ...nodes) {
         const all = parts(css(el));
         const mattering = all.filter((p) => enoughParts.includes(p));
         if (property === "position") return add(el, ["position", ...mattering]);
-        const template = templateOf(el);
+        const template = property === "grid-area" ? templateOf(el) : null;
         if (template && !templates.has(template)) {
           templates.add(template);
           add(template, ["grid-template-areas"], { property: "grid-template-areas", value: css(template).gridTemplateAreas });

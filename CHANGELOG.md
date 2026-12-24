@@ -8,4 +8,5 @@ First version.
 - Names the CSS property that causes the difference, after testing it, and the rule with file and line.
 - `--shot` saves an annotated picture, `--json` prints the result for scripts, `--ignore` leaves parts out.
 - Exit code 2 when a page, or a part of it, could not be judged.
+- `--timeout` ends a run on a page that never answers.
 - `check(page)` for use in Playwright tests.

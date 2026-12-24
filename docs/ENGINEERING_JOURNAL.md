@@ -59,6 +59,8 @@ So the tree already knows what a script over the HTML would get wrong, and the t
 | When do two pieces contradict each other? | Only if the later one is above in the same column, or before in the same row. Two pieces that lie diagonally say nothing |
 | Compare siblings only | Rejected. An absolutely positioned part can leave its container. All pieces are compared, then grouped by the container they share |
 | How to find the CSS that did it | Take each property away, lay out again, look. Reading the values alone names properties that have no effect |
+| Which rule to name | The one that wins for the part of the property that matters: a side, a grid line. For items placed by name, the `grid-template-areas` of the grid |
+| Content that moves | Transitions are finished, then nothing may move for half a second. What still moves is not judged |
 | Several properties, none enough alone | Say that the cause is not pinned to one property |
 | Pass or fail | Neither. The words are "review", "nothing found" and "not judged" |
 | A frame, canvas or vertical text | Counted. The exit code is 2 unless the person leaves it out with `--ignore` |
@@ -71,12 +73,12 @@ So the tree already knows what a script over the HTML would get wrong, and the t
 `npm test` on macOS with Node.js 24.19 and Chromium 159:
 
 ```text
-ℹ tests 66
-ℹ pass 66
+ℹ tests 86
+ℹ pass 86
 ℹ fail 0
 ```
 
-18 pages have a different order and must be found with the right cause. 25 pages must not be reported. One
+18 pages have a different order and must be found with the right cause. 32 pages must not be reported. One
 test puts four items in each of the 24 possible orders, in a row, a column and a right-to-left row, and checks
 both orders in every finding. The rest cover widths, the winning rule, the parts that cannot be judged, and
 the program itself.
@@ -101,7 +103,8 @@ subject were run:
 
 During the work the program was run on 14 public pages: a government site, a health service, two Wikipedia
 articles (English and Arabic), news, documentation, a design system and others. Pages change, so nobody can
-repeat these runs exactly. They were used to find mistakes, not to measure a rate.
+repeat these runs exactly. They were used to find mistakes, not to measure a rate. Section 6 has the figures
+of a reviewer.
 
 Mistakes they showed, now fixed and covered by tests:
 
@@ -127,7 +130,44 @@ The last change, about text beside a tall floating picture, was checked again on
 A generated page with 8,000 pieces of content took 7 and 16 seconds in two runs, for three widths, on an
 Apple M5 that was busy with other work.
 
-## 6. Licences
+## 6. Review
+
+Somebody who did not write the program tried to break commit 06dda3c. Every serious finding became a test that
+failed before the change:
+
+| Found | Change |
+|---|---|
+| The name of a style sheet could send control characters to the terminal, or stop the report | Cleaned after decoding. A name that is not a valid address is printed as it is |
+| The wrong rule was named: area names instead of the template, `margin-bottom` for `margin-top`, `transform-origin` for `transform`, a grid line without effect | See "Which rule to name" above |
+| The layout was measured during a transition | See "Content that moves" above |
+| A script that never ends stopped the program forever | `--timeout`, 120 seconds by default |
+| Pictures that float beside headings were reported | A floating box is not compared with the content after it |
+| Items that had scrolled behind a sticky header were reported | A sticky part in a scrolled box is not compared with the rest |
+
+The tests for these changes were checked with nine deliberate faults. Eight were noticed. The ninth,
+not finishing transitions, was not, because the test used a short one. It now uses a long one and notices.
+
+Known and left: an English row turned around with `direction: rtl`, a floating item before the paragraph
+beside it, and `dense` when two items lie diagonally are not found. One cause can appear twice, if the labels
+or the rules differ between widths.
+
+The reviewer also ran that commit once on 12 public pages, chosen before seeing a result, and sorted the 34
+findings: 9 wrong, 15 real but harmless, 10 worth a look. Four pages had no finding. It is one person's
+judgement on a small sample.
+
+The 12 pages were not measured again after the changes. Four pages were run to see whether the changes work:
+
+| Page | Reviewer, before | After, 24 December |
+|---|---|---|
+| Wikipedia, English | 6 | 1 |
+| Wikipedia, Arabic | 5 | 2 |
+| MDN | 6 | 4 |
+| python.org | 2 | 0 |
+
+The articles may not be the ones that the reviewer used, and the pages change, so this is not a new rate. None
+of the 7 that are left was judged by somebody else.
+
+## 7. Licences
 
 | What | Licence |
 |---|---|
@@ -137,9 +177,11 @@ Apple M5 that was busy with other work.
 
 The example pages and all test pages were written for this project.
 
-## 7. Not proven
+## 8. Not proven
 
-- Linux and Node.js 22 were not tried before the first CI run.
+- Linux was not tried before the first CI run. A reviewer ran the tests of an earlier commit on Node.js 22.24.
 - `--channel` was not tried.
+- The minimum version of Node.js, 22.13, was not tried.
 - The rivals were read and not run.
-- How often a finding on a real page is worth a change is not known. No rate was measured.
+- How often a finding of this version is worth a change is not known. The only figures are from before the last
+  changes (section 6).

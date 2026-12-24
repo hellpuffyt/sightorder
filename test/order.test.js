@@ -169,6 +169,18 @@ test("names the side of the margin that is negative", async () => {
   assert.deepEqual(await rulesFor(html), ["margin-top: -90px, .b"]);
 });
 
+test("does not name a grid inside an item", async () => {
+  const html = `<style>.w { display: grid; grid-template-areas: "b" "a" } .a { grid-area: a } .b { grid-area: b }
+    .in { display: grid } .in p { grid-row: 1 }</style><div class="w"><div class="a in"><p>One</p></div><div class="b in"><p>Two</p></div></div>`;
+  assert.deepEqual(await rulesFor(html), ['grid-template-areas: "b" "a", .w']);
+});
+
+test("does not blame the grid template for a margin", async () => {
+  const html = `<style>.w { display: grid; grid-template-areas: "a" "b"; padding-top: 90px } .a { grid-area: a } .b { grid-area: b; margin-top: -120px }
+    </style><div class="w"><p class="a">One</p><p class="b">Two</p></div>`;
+  assert.deepEqual(await rulesFor(html), ["margin-top: -120px, .b"]);
+});
+
 test("does not take transform-origin for transform", async () => {
   const html = `<style>body { padding-top: 90px } .b { transform: translateY(-120px) } .b { transform-origin: left top }</style><p>One</p><p class="b">Two</p>`;
   assert.deepEqual(await rulesFor(html), ["transform: translateY(-120px), .b"]);
@@ -192,7 +204,7 @@ test("a rule added by a script has no line number", async () => {
   assert.equal(findings[0].causes[0].rule.line, null);
 });
 
-const slow = `<style>body { padding-top: 200px } .b { position: relative; transition: top 2s; top: 0 }
+const slow = `<style>body { padding-top: 200px } .b { position: relative; transition: top 9s; top: 0 }
   @media (max-width: 899px) { .b { top: -100px } }</style><p>One</p><p class="b">Two</p>`;
 test("waits for transitions that a new width starts", async () => {
   const { findings, widths } = await run(slow, { widths: [1000, 800, 1000] });

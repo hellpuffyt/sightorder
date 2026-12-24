@@ -56,6 +56,7 @@ npx sightorder http://localhost:3000/
 | `--ignore SELECTOR` | Leave out what matches a CSS selector, for example `"iframe, .chat"`. Use `img` if you put pictures above their headings on purpose. |
 | `--shot FOLDER` | Save a picture for each width that has a finding. |
 | `--json` | Print the result as JSON. |
+| `--timeout SECONDS` | Give up after this time, with exit code 2. The default is 120. |
 | `--channel NAME` | Use an installed browser: `chrome` or `msedge`. |
 
 | Exit code | Meaning |
@@ -91,7 +92,7 @@ const { status, findings } = await check(page, { widths: [360, 1280] });
    same column, or before it in the same row, in the reading direction of the page. If two orders make
    sense, as between columns, it stays silent.
 3. To find the cause, it takes one CSS property away, lays the page out again, and looks whether the
-   difference is gone. If no single property is the cause, it says that.
+   difference is gone. Then it asks the browser which rule set that property. If no single property is the cause, it says that.
 
 ## What it does not do
 
@@ -102,11 +103,13 @@ const { status, findings } = await check(page, { widths: [360, 1280] });
 - **It sees the page as it is after loading.** Closed menus, later slides and content that loads on
   scroll are not checked. It can take a cookie banner for part of the page.
 - **It does not look inside frames or canvases, and does not judge vertical text.** It counts them as not
-  judged. An SVG drawing counts as one piece: the order inside it is not checked.
-- **It stays silent about parts that overlap,** about text that flows around a floating picture, and about
-  content that sticks to the window compared with the rest of the page.
-- **It names one rule for each property.** If the row and the column of a grid item come from two rules, you
-  see the later one.
+  judged, and content that never stops moving too. An SVG drawing counts as one piece: the order inside it is not checked.
+- **It stays silent when the order is not clear:** parts that overlap or lie diagonally, a floating box and
+  the content after it, and content that sticks to the window compared with the rest of the page.
+- **It takes the reading direction from the CSS.** If somebody turns an English row around with
+  `direction: rtl`, it takes the row for right-to-left text and says nothing.
+- **It does not read text that CSS makes** with `content`, and it cannot give a line number for a rule that a
+  script added.
 - **It does not check the Tab order.** Positive `tabindex` values are not its subject.
 
 ## Comparison with neighbours
@@ -117,7 +120,7 @@ Checked on 24 December 2026, from their documentation and source code. They were
 |---|---|---|
 | [mcp-accessibility-scanner](https://github.com/JustasMonkev/mcp-accessibility-scanner) (MIT) | An accessibility server for coding agents. Its `audit_screen_reader` also compares the accessibility tree with the place on the screen. **The closest tool.** | It compares siblings that lie in one row or in one column. Groups with several rows and columns are skipped. It judges the current window size and does not name the CSS. It checks much more than order: choose it if you want one tool for an agent. |
 | [Accessibility-Scan](https://github.com/vasspolina/Accessibility-Scan) (EUPL-1.2) | A scanner with a report. One rule finds reordered rows and names the CSS feature. | The rule covers links, buttons and fields in the same row, at desktop width. |
-| [wcag-accessibility-auditor](https://github.com/robertohbr1/wcag-accessibility-auditor) | A bookmarklet that reports `order` and `*-reverse` | It reads the CSS values, not the resulting places. No grid placement or absolute position in this rule. |
+| [wcag-accessibility-auditor](https://github.com/robertohbr1/wcag-accessibility-auditor) (no licence) | A bookmarklet that reports `order` and `*-reverse` | It reads the CSS values, not the resulting places. No grid placement or absolute position in this rule. |
 | [SortSite](https://www.powermapper.com/products/sortsite/rules/acccssmeaninglesssequence/) (commercial) | Checks whole sites | Its rule is about absolutely positioned items. |
 | [focus-order-audit](https://www.npmjs.com/package/@a11y-pulse/focus-order-audit) (source available) | Flags jumps of the keyboard focus | Only what takes the focus. Text and headings do not. |
 | [Lighthouse](https://developer.chrome.com/docs/lighthouse/accessibility/visual-order-follows-dom), [reading order bookmarklet](https://adrianroselli.com/2019/04/reading-order-bookmarklet.html) | A manual check, and numbers drawn on the page | A person has to find the difference. |
@@ -129,9 +132,19 @@ npm test
 ```
 
 The tests let the browser lay out small pages: 18 where the order differs, which must be found with the
-right cause, and 25 that must not be reported, such as columns, card grids, floating pictures and
+right cause, and 32 that must not be reported, such as columns, card grids, floating pictures and
 right-to-left pages. The author of the tool wrote these pages, so they do not show how often it is wrong on
 real sites. CI runs the tests on Linux and macOS.
+
+A reviewer who did not write the program ran an earlier version (commit 06dda3c) on 12 public pages and judged
+every finding. This is one person's judgement on a small sample:
+
+| Findings | Wrong | Real, but harmless | Worth a look |
+|---|---|---|---|
+| 34 | 9 | 15 | 10 |
+
+So expect that most findings on a large site need no change. The causes that the reviewer found for wrong
+findings have been changed since. The 12 pages have not been measured again, so there is no newer figure.
 
 [docs/ENGINEERING_JOURNAL.md](docs/ENGINEERING_JOURNAL.md) has the decisions and what happened on real pages.
 
