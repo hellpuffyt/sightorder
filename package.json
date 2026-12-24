@@ -1,0 +1,15 @@
+{
+  "name": "sightorder",
+  "version": "0.1.0",
+  "description": "Find content that a screen reader reaches in a different order from the one on the screen, at each window width, with the CSS that moved it",
+  "keywords": ["accessibility", "a11y", "css", "reading-order", "screen-reader", "wcag", "flexbox", "grid"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/hellpuffyt/sightorder.git" },
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "bin": { "sightorder": "src/cli.js" },
+  "exports": "./src/check.js",
+  "files": ["src"],
+  "scripts": { "test": "node --test" },
+  "dependencies": { "playwright-core": "1.65.1" }
+}

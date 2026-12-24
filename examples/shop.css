@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; font: 17px/1.45 system-ui, sans-serif; }
+body { margin: 0; padding: 20px; }
+main { max-width: 760px; margin: auto; }
+h1, h2, h3, p { margin: 0; }
+h2 { margin: 34px 0 16px; font-size: 1.15rem; }
+h3 { font-size: 1rem; }
+
+.offer { display: grid; gap: 12px; }
+.price { font-size: 1.5rem; }
+.terms { opacity: 0.8; }
+
+/* Looks like print, pack, send. The document says send, pack, print. */
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.print { order: 1; }
+.pack { order: 2; }
+.send { order: 3; }
+
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+
+@media (max-width: 600px) {
+  .price { order: 1; }
+  .steps { grid-template-columns: 1fr; }
+}
