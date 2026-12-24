@@ -78,7 +78,7 @@ function placeOf(rule) {
   } catch {} // the page can give a style sheet any name
   // Minified CSS is one long line, so the column matters there.
   const line = rule.line ? `:${rule.line}${rule.column > 200 ? `:${rule.column}` : ""}` : "";
-  return `  ${clean(file)}${line}  ${rule.media ? `@media ${rule.media} ` : ""}${rule.selector}`;
+  return `  ${clean(file)}${line}  ${rule.media ? `@media ${rule.media} ` : ""}${rule.container ? `@container ${rule.container} ` : ""}${rule.selector}`;
 }
 
 function print(report) {

@@ -73,12 +73,12 @@ So the tree already knows what a script over the HTML would get wrong, and the t
 `npm test` on macOS with Node.js 24.19 and Chromium 159:
 
 ```text
-ℹ tests 86
-ℹ pass 86
+ℹ tests 99
+ℹ pass 99
 ℹ fail 0
 ```
 
-18 pages have a different order and must be found with the right cause. 32 pages must not be reported. One
+23 pages have a different order and must be found with the right cause. 33 pages must not be reported. One
 test puts four items in each of the 24 possible orders, in a row, a column and a right-to-left row, and checks
 both orders in every finding. The rest cover widths, the winning rule, the parts that cannot be judged, and
 the program itself.
@@ -147,25 +147,35 @@ failed before the change:
 The tests for these changes were checked with nine deliberate faults. Eight were noticed. The ninth,
 not finishing transitions, was not, because the test used a short one. It now uses a long one and notices.
 
+A second look, at commit 22e9330, found that two of these changes were not right yet. The cases became tests that
+failed before the change:
+
+| Found | Change |
+|---|---|
+| `float` hid a real difference on flex and grid items, where it has no effect. A float also excused content it cannot reach: another flex item, or an absolutely positioned part | A float counts only if it really floats, and only for content in the same block layout |
+| `margin-block-end` was named for `margin-top`, and the same for `margin-inline-*` and `inset-*` | Start and end are turned into one side, with the direction of the text |
+| Grid areas that change places in a container query: only the template was named | The items are named too, with the container query |
+
 Known and left: an English row turned around with `direction: rtl`, a floating item before the paragraph
 beside it, and `dense` when two items lie diagonally are not found. One cause can appear twice, if the labels
-or the rules differ between widths.
+or the rules differ between widths. A change more than about a second after loading, and content that jumps and
+rests longer than half a second, are missed. With `!important` in several cascade layers the wrong rule can be named.
 
-The reviewer also ran that commit once on 12 public pages, chosen before seeing a result, and sorted the 34
-findings: 9 wrong, 15 real but harmless, 10 worth a look. Four pages had no finding. It is one person's
-judgement on a small sample.
+The reviewer ran both commits once on the same 12 public pages, chosen before seeing a result, and judged every
+finding:
 
-The 12 pages were not measured again after the changes. Four pages were run to see whether the changes work:
+| Commit | Findings | Wrong | Real, but harmless | Worth a look |
+|---|---|---|---|---|
+| 06dda3c | 34 | 11 | 15 | 8 |
+| 22e9330 | 19 | 0 | 11 | 8 |
 
-| Page | Reviewer, before | After, 24 December |
-|---|---|---|
-| Wikipedia, English | 6 | 1 |
-| Wikipedia, Arabic | 5 | 2 |
-| MDN | 6 | 4 |
-| python.org | 2 | 0 |
+It is one person's judgement on a small sample, and the content of the pages may have changed in between. The
+program was corrected with these pages, so 0 wrong is not a general rate. All 8 that were worth a look the first
+time were found again.
 
-The articles may not be the ones that the reviewer used, and the pages change, so this is not a new rate. None
-of the 7 that are left was judged by somebody else.
+The 12 pages were not measured again after the last fixes. The author ran 22e9330 and the corrected version on
+one load each of 5 pages (Wikipedia in English and Arabic, MDN, python.org, BBC News). Both gave the same
+findings: 1, 2, 4, 0 and 5. So the stricter rule for floats brought nothing new there.
 
 ## 7. Licences
 
@@ -183,5 +193,5 @@ The example pages and all test pages were written for this project.
 - `--channel` was not tried.
 - The minimum version of Node.js, 22.13, was not tried.
 - The rivals were read and not run.
-- How often a finding of this version is worth a change is not known. The only figures are from before the last
-  changes (section 6).
+- How often a finding of this version is wrong on other sites is not known. The only figures are from before the
+  last fixes, on pages the program was corrected with (section 6).

@@ -83,6 +83,9 @@ const { status, findings } = await check(page, { widths: [360, 1280] });
 
 `status` is `"review"`, `"nothing-found"` or `"not-judged"`.
 
+`check()` has no time limit of its own: `--timeout` belongs to the command. A page with a script that never
+ends keeps your test waiting until the test runner stops it.
+
 ## How it works
 
 1. The reading order comes from Chromium's accessibility tree, not from the HTML. So `aria-owns`, shadow
@@ -101,13 +104,16 @@ const { status, findings } = await check(page, { widths: [360, 1280] });
 - **It does not run a screen reader.** Screen readers can differ from Chromium's accessibility tree, and
   Firefox and Safari can differ from Chromium.
 - **It sees the page as it is after loading.** Closed menus, later slides and content that loads on
-  scroll are not checked. It can take a cookie banner for part of the page.
+  scroll are not checked. It can take a cookie banner for part of the page. It waits until nothing has moved
+  for half a second, so it misses a change that comes later, or content that jumps and rests longer than that.
 - **It does not look inside frames or canvases, and does not judge vertical text.** It counts them as not
-  judged, and content that never stops moving too. An SVG drawing counts as one piece: the order inside it is not checked.
+  judged, and content that is moving while it looks. An SVG drawing counts as one piece: the order inside it is not checked.
 - **It stays silent when the order is not clear:** parts that overlap or lie diagonally, a floating box and
-  the content after it, and content that sticks to the window compared with the rest of the page.
+  the content that flows around it, and content that sticks to the window compared with the rest of the page.
 - **It takes the reading direction from the CSS.** If somebody turns an English row around with
   `direction: rtl`, it takes the row for right-to-left text and says nothing.
+- **It can name the wrong rule if `!important` is used in several cascade layers.** The difference is real, but
+  check the rule and the value in the browser's developer tools.
 - **It does not read text that CSS makes** with `content`, and it cannot give a line number for a rule that a
   script added.
 - **It does not check the Tab order.** Positive `tabindex` values are not its subject.
@@ -131,20 +137,17 @@ Checked on 24 December 2026, from their documentation and source code. They were
 npm test
 ```
 
-The tests let the browser lay out small pages: 18 where the order differs, which must be found with the
-right cause, and 32 that must not be reported, such as columns, card grids, floating pictures and
+The tests let the browser lay out small pages: 23 where the order differs, which must be found with the
+right cause, and 33 that must not be reported, such as columns, card grids, floating pictures and
 right-to-left pages. The author of the tool wrote these pages, so they do not show how often it is wrong on
 real sites. CI runs the tests on Linux and macOS.
 
-A reviewer who did not write the program ran an earlier version (commit 06dda3c) on 12 public pages and judged
-every finding. This is one person's judgement on a small sample:
+A reviewer who did not write the program ran commit 22e9330 once on 12 public pages. It made 19 findings: none
+was wrong, 11 were real but harmless, and 8 were worth a look. The last fixes came after that, and the 12 pages
+have not been measured again.
 
-| Findings | Wrong | Real, but harmless | Worth a look |
-|---|---|---|---|
-| 34 | 9 | 15 | 10 |
-
-So expect that most findings on a large site need no change. The causes that the reviewer found for wrong
-findings have been changed since. The 12 pages have not been measured again, so there is no newer figure.
+This is one person's judgement on a small sample, and the program had been corrected with the same pages after
+an earlier run (34 findings: 11 wrong, 15 harmless, 8 worth a look), so expect some wrong findings on other sites.
 
 [docs/ENGINEERING_JOURNAL.md](docs/ENGINEERING_JOURNAL.md) has the decisions and what happened on real pages.
 

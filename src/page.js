@@ -200,10 +200,26 @@ export async function compareOrder(ignore, labels, ...nodes) {
     chainOf(a.block).some((el) => el.localName === "label" && el.control && b.nodes.includes(el.control));
 
   // What comes after a floating box stands beside it or flows around it. That is what floats are for.
+  // It ends where layout starts afresh: at a flex or grid item, a positioned part, a box with its own scrolling.
+  const layoutParent = (el) => chainOf(el).slice(1).find((x) => css(x).display !== "contents");
+  const isItem = (el) => Boolean(layoutParent(el)) && /flex|grid/.test(css(layoutParent(el)).display);
+  const isOutOfFlow = (el) => /absolute|fixed/.test(css(el).position);
+  function startsAfresh(el) {
+    const s = css(el);
+    return (
+      isItem(el) || isOutOfFlow(el) || s.float !== "none" || /flow-root|inline-block|table|flex|grid/.test(s.display) ||
+      /auto|scroll|hidden/.test(s.overflow) || /layout|paint|strict|content/.test(s.contain) || /size/.test(s.containerType) ||
+      s.columnCount !== "auto" || s.columnWidth !== "auto"
+    );
+  }
   function besideFloat(later, a) {
     const container = common(a, later);
-    const floats = (unit) => chainOf(unit.block).some((el, i, chain) => i < chain.indexOf(container) && css(el).float !== "none");
-    return floats(a) && !floats(later);
+    const below = (unit) => chainOf(unit.block).slice(0, chainOf(unit.block).indexOf(container));
+    const isFloat = (el) => css(el).float !== "none" && !isItem(el);
+    if (below(later).some((el) => isFloat(el) || isOutOfFlow(el))) return false;
+    // A float reaches the later content if nothing between it and the container starts afresh.
+    const outermost = below(a).findLast(startsAfresh);
+    return Boolean(outermost) && isFloat(outermost);
   }
 
   function contradicts(a, b) {
@@ -296,7 +312,7 @@ export async function compareOrder(ignore, labels, ...nodes) {
   // An item placed by name goes where `grid-template-areas` of its grid says.
   function templateOf(el) {
     if (!placement.some((p) => /^[^\d\s-]/.test(css(el).getPropertyValue(p)) && isPlaced(css(el).getPropertyValue(p)))) return null;
-    const grid = chainOf(el).slice(1).find((x) => css(x).display !== "contents");
+    const grid = layoutParent(el);
     return grid && css(grid).gridTemplateAreas !== "none" ? grid : null;
   }
 
@@ -330,13 +346,13 @@ export async function compareOrder(ignore, labels, ...nodes) {
       let moved = [...elements].filter((el) => el.style && moves(css(el)));
       if (!moved.length || !solvedWithout(property, moved, valuesOf(moved), neutral)) continue;
       // If the container and its own children are enough, leave out what is deeper.
-      const near = moved.filter((el) => el === container || chainOf(el).slice(1).find((x) => css(x).display !== "contents") === container);
+      const near = moved.filter((el) => el === container || layoutParent(el) === container);
       if (near.length && solvedWithout(property, near, valuesOf(near), neutral)) moved = near;
       const values = valuesOf(moved);
       // If one element is enough, name only that one.
       const enough = moved.map((el, i) => solvedWithout(property, [el], [values[i]], neutral));
       const add = (el, longhands, extra) =>
-        causes.push({ element: nameOf(el), suspect: suspects.push(el) - 1, property, value: css(el).getPropertyValue(property), longhands, ...extra });
+        causes.push({ element: nameOf(el), suspect: suspects.push(el) - 1, property, value: css(el).getPropertyValue(property), longhands, direction: css(el).direction, ...extra });
       const templates = new Set();
       const kept = moved.filter((el, i) => !enough.includes(true) || enough[i]);
       // The same for the parts of the property: which side, which grid line?

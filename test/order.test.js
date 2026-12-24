@@ -39,6 +39,11 @@ const outOfOrder = [
   ["a picture with a name", `<div style="display:flex;flex-direction:column"><h2>Boots</h2><img alt="Red boots" width="50" height="50" style="order:-1"></div>`, ["Red boots", "Boots"], "order"],
   ["right-to-left page with a reversed row", `<!doctype html><html lang="ar" dir="rtl"><body><div style="display:flex;flex-direction:row-reverse;justify-content:flex-end"><p>واحد</p><p>اثنان</p></div>`, ["اثنان", "واحد"], "flex-direction"],
   ["content of a shadow tree", `<div><template shadowrootmode="open"><div style="display:flex;flex-direction:row-reverse"><slot name="a"></slot><slot name="b"></slot></div></template><p slot="a">One</p><p slot="b">Two</p></div>`, ["Two", "One"], "flex-direction"],
+  ["float on a flex item, where it has no effect", `<div ${row}><p style="float:left">One</p><p style="order:-1">Two</p></div>`, ["Two", "One"], "order"],
+  ["a floating part inside another flex item", `<div ${row}><div><span style="float:left">One</span></div><p style="order:-1;margin:0">Two</p></div>`, ["Two", "One"], "order"],
+  ["float on a grid item, where it has no effect", `<div style="display:grid"><p style="float:left;grid-row:2">One</p><p style="grid-row:1">Two</p></div>`, ["Two", "One"], "grid-row"],
+  ["a floating part in a reversed column", `<div style="display:flex;flex-direction:column-reverse"><div><p style="float:left">One</p></div><p>Two</p></div>`, ["Two", "One"], "flex-direction"],
+  ["absolute position above a floating part", `<div style="position:relative;padding-top:60px"><p style="float:left">One</p><p style="position:absolute;top:0;margin:0">Two</p></div>`, ["Two", "One"], "position"],
   ["a transition does not hide the cause", `<div ${row}><p>One</p><p style="order:-1;transition:all 9s">Two</p></div>`, ["Two", "One"], "order"],
 ];
 
@@ -79,6 +84,7 @@ const inOrder = {
   "a floating picture beside a heading with its own box": `<figure style="float:right;margin:0"><img alt="Picture" width="200" height="150"></figure><h2 style="display:flow-root;margin:0">Heading</h2><p>Text</p>`,
   "a box that floats beside other headings": `<div style="float:right;width:200px"><h3>Facts</h3><p>One</p><p>Two</p><button>Show</button></div><h2 style="overflow:hidden">Cause</h2><p>Text</p><h2 style="overflow:hidden">Cure</h2><p>Text</p>`,
   "a second group under a short first column": `<div style="position:relative;height:200px">${[[0, 0, "About", 1], [0, 120, "Docs", 4], [80, 0, "Events", 2]].map(([top, left, name, n]) => `<div style="position:absolute;top:${top}px;left:${left}px"><b>${name}</b>${"<p style='margin:0'>Item</p>".repeat(n)}</div>`).join("")}</div>`,
+  "a floating picture beside a row of its own": `<div><img alt="Sea" width="100" height="80" style="float:right"></div><div style="display:flex"><p>One</p><p>Two</p></div>`,
   "a floating picture pushed below another one": `<img alt="One" width="100" height="100" style="float:right"><img alt="Two" width="100" height="100" style="float:right;clear:right"><p style="margin:0">Text</p><p>${"Words that go on. ".repeat(60)}</p>`,
   "text made by CSS": `<style>.c::after { content: "New" / "new" }</style><p>One</p><p class="c">Two</p>`,
   "items that scrolled behind a sticky header": `<div id="s" style="height:120px;overflow:auto"><div style="position:sticky;top:0;background:#fff"><b>Header</b></div>${"<p>Item</p>".repeat(20)}</div><p>End</p><script>s.scrollTop = 200</script>`,
@@ -145,11 +151,11 @@ test("the order on the screen of a grid with two rows is row by row", async () =
   assert.deepEqual(findings[0].readOrder, ["4", "3", "2", "1"]);
 });
 
-// The rules named for each finding, as "declaration, selector, media query".
+// The rules named for each finding, as "declaration, selector, media query, container query".
 async function rulesFor(html, width = 500) {
   const { findings } = await run(html, { widths: [width] });
   assert.equal(findings.length, 1);
-  return findings[0].causes.map((c) => [`${c.property}: ${c.value}`, c.rule.selector, c.rule.media].filter(Boolean).join(", "));
+  return findings[0].causes.map((c) => [`${c.property}: ${c.value}`, c.rule.selector, c.rule.media, c.rule.container].filter(Boolean).join(", "));
 }
 
 test("grid areas that change place: names the template, not the items", async () => {
@@ -163,6 +169,36 @@ test("grid areas: names an item too if a media query gives it another area", asy
     @media (max-width: 600px) { .a { grid-area: c } }</style><div class="w"><p class="a">One</p><p class="b">Two</p></div>`;
   assert.ok((await rulesFor(html)).includes("grid-area: c, .a, (max-width: 600px)"));
 });
+
+test("grid areas: names the items too if a container query gives them another area", async () => {
+  const html = `<style>.box { container-type: inline-size } .w { display: grid; grid-template-areas: "a" "b" } .a { grid-area: a } .b { grid-area: b }
+    @container (max-width: 600px) { .a { grid-area: b } .b { grid-area: a } }</style><div class="box"><div class="w"><p class="a">One</p><p class="b">Two</p></div></div>`;
+  assert.deepEqual(await rulesFor(html), ['grid-template-areas: "a" "b", .w', "grid-area: b, .a, (max-width: 600px)", "grid-area: a, .b, (max-width: 600px)"]);
+});
+
+// The first rule moves the part. The second sets the opposite side, which has no effect here.
+const twoSides = {
+  "margin-top: -90px": "margin-block-end: 9px",
+  "margin-block-start: -90px": "margin-bottom: 9px",
+  "top: -120px": "inset-block-end: 9px",
+  "inset-block-start: -120px": "inset-block-end: 9px",
+};
+for (const [first, second] of Object.entries(twoSides)) {
+  test(`names the side that matters: ${first}, not ${second}`, async () => {
+    const html = `<style>body { padding-top: 90px } p { position: relative } .b { ${first} } .b { ${second} }</style><p>One</p><p class="b">Two</p>`;
+    assert.deepEqual(await rulesFor(html), [...(first.startsWith("margin") ? [] : ["position: relative, p"]), `${first}, .b`]);
+  });
+}
+
+for (const [direction, start, other] of [["ltr", "left", "right"], ["rtl", "right", "left"]]) {
+  test(`the start of a line is ${start} in ${direction} text`, async () => {
+    const page = (css) => `<!doctype html><html lang="en" dir="${direction}"><style>.w { display: flex; padding-inline-start: 300px } p { width: 100px } ${css}</style>
+      <div class="w"><p>One</p><p class="b">Two</p></div>`;
+    assert.deepEqual(await rulesFor(page(`.b { margin-inline-start: -300px } .b { margin-inline-end: 5px }`), 800), ["margin-inline-start: -300px, .b"]);
+    assert.deepEqual(await rulesFor(page(`.b { margin-${start}: -300px } .b { margin-inline-end: 5px }`), 800), [`margin-${start}: -300px, .b`]);
+    assert.deepEqual(await rulesFor(page(`.b { margin-inline-start: -300px } .b { margin-${other}: 5px }`), 800), ["margin-inline-start: -300px, .b"]);
+  });
+}
 
 test("names the side of the margin that is negative", async () => {
   const html = `<style>p { margin: 60px 0 0 } .b { margin-top: -90px } .b { margin-bottom: 9px }</style><p>One</p><p class="b">Two</p>`;

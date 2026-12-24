@@ -46,16 +46,23 @@ const SETS = {
   "grid-template-areas": /^grid(-template(-areas)?)?$/,
 };
 for (const side of ["top", "right", "bottom", "left"]) {
-  const logical = /top|bottom/.test(side) ? "block" : "inline";
-  SETS[side] = new RegExp(`^(${side}|inset|inset-${logical}(-start|-end)?)$`);
-  SETS[`margin-${side}`] = new RegExp(`^margin(-${side}|-${logical}(-start|-end)?)?$`);
+  const axis = /top|bottom/.test(side) ? "block" : "inline";
+  SETS[side] = new RegExp(`^(${side}|inset(-${side}|-${axis})?)$`);
+  SETS[`margin-${side}`] = new RegExp(`^margin(-${side}|-${axis})?$`);
 }
 for (const line of ["row", "column"]) {
   for (const end of ["start", "end"]) SETS[`grid-${line}-${end}`] = new RegExp(`^grid-(area|${line}(-${end})?)$`);
 }
 
+/** `margin-inline-start` is `margin-left`, or `margin-right` in right-to-left text. */
+function physical(name, direction) {
+  const [left, right] = direction === "rtl" ? ["right", "left"] : ["left", "right"];
+  const sides = { "block-start": "top", "block-end": "bottom", "inline-start": left, "inline-end": right };
+  return name.replace(/(?<=^(?:margin|inset)-)(block|inline)-(start|end)$/, (logical) => sides[logical]);
+}
+
 /** The declarations that give the longhands of a cause their value, each once. */
-async function declarationsFor(session, sheets, objectId, longhands) {
+async function declarationsFor(session, sheets, objectId, longhands, direction) {
   const { nodeId } = await session.send("DOM.requestNode", { objectId });
   const styles = await session.send("CSS.getMatchedStylesForNode", { nodeId });
   const sources = (styles.matchedCSSRules ?? []).filter(({ rule }) => rule.origin === "regular");
@@ -67,14 +74,17 @@ async function declarationsFor(session, sheets, objectId, longhands) {
   );
   const winners = new Set();
   for (const longhand of longhands) {
-    const setting = declared.filter(({ declaration }) => SETS[longhand]?.test(declaration.name) ?? declaration.name === longhand);
+    const setting = declared.filter(({ declaration }) => {
+      const name = physical(declaration.name, direction);
+      return SETS[longhand]?.test(name) ?? name === longhand;
+    });
     const winner = setting.findLast((d) => d.declaration.important) ?? setting.at(-1);
     if (winner && ![...winners].some((w) => w.rule === winner.rule)) winners.add(winner);
   }
   return [...winners].map(({ rule, matchingSelectors, declaration }) => {
     const { name: property, range } = declaration;
     const value = clean(declaration.value.replace(/\s*!important\s*$/, ""));
-    if (!rule.selectorList) return { property, value, rule: { selector: "style attribute", source: null, line: null, column: null, media: null } };
+    if (!rule.selectorList) return { property, value, rule: { selector: "style attribute", source: null, line: null, column: null, media: null, container: null } };
     const sheet = sheets.get(rule.style.styleSheetId);
     const isInSource = sheet && !sheet.isMutable; // a script can add rules that no file has
     return {
@@ -86,6 +96,7 @@ async function declarationsFor(session, sheets, objectId, longhands) {
         line: isInSource ? sheet.startLine + range.startLine + 1 : null,
         column: isInSource ? (range.startLine ? 0 : sheet.startColumn) + range.startColumn + 1 : null,
         media: rule.media?.map((m) => clean(m.text)).join(" and ") || null,
+        container: rule.containerQueries?.map((c) => clean(`${c.name ?? ""} ${c.text}`)).join(" and ") || null,
       },
     };
   });
@@ -137,13 +148,13 @@ async function checkNow(page, { ignore, shot }) {
       finding.readOrder = finding.readOrder.map(short);
       finding.screenOrder = finding.screenOrder.map(short);
       const causes = [];
-      for (const { suspect, longhands, named, element, property, value } of finding.causes) {
+      for (const { suspect, longhands, direction, named, element, property, value } of finding.causes) {
         const { objectId: id } = await call("function (i) { return this.suspects[i] }", [{ value: suspect }], { objectId });
-        const found = await declarationsFor(session, sheets, id, longhands);
+        const found = await declarationsFor(session, sheets, id, longhands, direction);
         if (!found.length) causes.push({ element: clean(element), property, value: clean(value), rule: null });
         for (const declaration of found) {
-          // The template is the cause, unless a media query also gives the item another name.
-          if (!named || declaration.rule.media) causes.push({ element: clean(element), ...declaration });
+          // The template is the cause, unless a media or container query also gives the item another name.
+          if (!named || declaration.rule.media || declaration.rule.container) causes.push({ element: clean(element), ...declaration });
         }
       }
       finding.causes = causes;
